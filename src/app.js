@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 let hasKey = false;
-const state = { mode: 'roblox-short', range: 'week', query: '', sort: 'views', view: 'videos', chSort: 'total', lang: '', videos: [], req: 0 };
+const state = { mode: 'roblox-short', range: 'week', query: '', sort: 'views', view: 'videos', chSort: 'total', lang: '', blocked: [], videos: [], req: 0 };
 const compact = new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 });
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -36,7 +36,10 @@ function card(v) {
     v.showTr = !v.showTr; showTr();
   };
   showTr();
-  text.append(title, el('p', 'meta', v.channel), meta, tr); info.append(text);
+  const hide = el('button', 'link', 'Ocultar canal'); hide.title = `No volver a mostrar videos de ${v.channel}`;
+  hide.onclick = () => { state.blocked.push(v.channelId); api.block(state.blocked); render(); };
+  const links = el('div', 'links'); links.append(tr, hide);
+  text.append(title, el('p', 'meta', v.channel), meta, links); info.append(text);
   const actions = el('div', 'actions');
   const t = el('button', 'pill', 'Transcribir'); t.onclick = () => transcribe(v);
   const y = el('button', 'pill', 'YouTube'); y.title = 'Abrir en el navegador'; y.onclick = () => api.open(ref);
@@ -44,10 +47,11 @@ function card(v) {
   return c;
 }
 
+const visible = () => state.videos.filter((v) => !state.blocked.includes(v.channelId) && !($('#noAi').checked && v.ai));
 // Canales que publicaron en el periodo, sacados de los videos encontrados
 function channels() {
   const map = new Map();
-  for (const v of state.videos) {
+  for (const v of visible()) {
     const c = map.get(v.channelId) || { id: v.channelId, name: v.channel, avatar: v.avatar, subs: v.subs, total: v.total, period: 0, count: 0, best: v };
     c.period += v.views; c.count++; if (v.views > c.best.views) c.best = v;
     map.set(v.channelId, c);
@@ -67,17 +71,19 @@ function channelRow(c, i) {
 
 function render() {
   const inChannels = state.view === 'channels';
+  $('#unblock').hidden = !state.blocked.length; $('#unblock').textContent = `Mostrar canales ocultos (${state.blocked.length})`;
   $('#sorts').hidden = $('#min').hidden = inChannels; $('#chSorts').hidden = !inChannels;
   for (const [key, value] of [['view', state.view], ['chsort', state.chSort]]) for (const b of document.querySelectorAll(`[data-${key}]`)) b.setAttribute('aria-pressed', b.dataset[key] === value);
   $('#grid').classList.toggle('channels', inChannels);
   const min = Number($('#min').value);
-  const list = state.videos.filter((v) => v.views >= min).sort((a, b) => (b[state.sort] ?? -1) - (a[state.sort] ?? -1));
+  const list = visible().filter((v) => v.views >= min).sort((a, b) => (b[state.sort] ?? -1) - (a[state.sort] ?? -1));
   const rows = inChannels ? channels() : [];
   $('#grid').replaceChildren(...(inChannels ? rows.map(channelRow) : list.map(card)));
   $('#count').textContent = inChannels ? (rows.length === 1 ? '1 canal' : `${rows.length} canales`) : list.length === 1 ? '1 video' : `${list.length} videos`;
   if (inChannels ? !rows.length : !list.length) $('#grid').append(el('p', 'empty', state.videos.length ? 'Ningún video llega a ese mínimo de vistas. Baja el mínimo.' : 'No hay videos con esta búsqueda. Prueba otra palabra u otra fecha.'));
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', b.dataset.sort === state.sort);
   $('#grid').classList.toggle('long', state.mode.endsWith('long'));
+  $('#q').placeholder = `Buscar en ${state.mode.startsWith('roblox') ? 'Roblox' : 'Minecraft'}`;
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === state.mode);
   for (const b of document.querySelectorAll('[data-range]')) b.setAttribute('aria-pressed', b.dataset.range === state.range);
 }
@@ -127,8 +133,15 @@ $('#sorts').onclick = (e) => { const s = e.target.dataset.sort; if (s) { state.s
 $('#views').onclick = (e) => { const v = e.target.dataset.view; if (v) { state.view = v; render(); } };
 $('#chSorts').onclick = (e) => { const s = e.target.dataset.chsort; if (s) { state.chSort = s; render(); } };
 $('#lang').onchange = () => { state.lang = $('#lang').value; load(); };
-$('#min').onchange = render;
-$('#searchForm').onsubmit = (e) => { e.preventDefault(); state.query = $('#q').value; load(); };
+$('#min').onchange = $('#noAi').onchange = render;
+$('#unblock').onclick = () => { state.blocked = []; api.block([]); render(); };
+$('#searchForm').onsubmit = (e) => { e.preventDefault(); 
+  let q = $('#q').value.trim();
+  // Escribir el nombre del otro juego lleva a su sección, en vez de mezclar los dos
+  const now = state.mode.split('-')[0], other = now === 'roblox' ? 'minecraft' : 'roblox';
+  if (new RegExp(other, 'i').test(q) && !new RegExp(now, 'i').test(q)) { state.mode = other + '-short'; q = q.replace(new RegExp(other, 'ig'), '').trim(); $('#q').value = q; }
+  state.query = q; load();
+};
 $('#refresh').onclick = $('#retry').onclick = () => load(true);
 
 api.on('progress', (p) => { if (!$('#status').hidden && $('#retry').hidden) status(p.text, p.pct); });
@@ -149,7 +162,7 @@ $('#keyForm').onsubmit = async (e) => {
 };
 
 api.settings().then((s) => {
-  hasKey = s.hasKey;
+  hasKey = s.hasKey; state.blocked = s.blocked;
   $('#version').textContent = 'v' + s.version;
   document.documentElement.dataset.theme = s.theme || 'dark';
   load();

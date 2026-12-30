@@ -1,10 +1,13 @@
 const a = require('assert');
-const { radar, checkKey, median, outlier, seconds } = require('./yt');
+const { radar, checkKey, median, outlier, seconds, isAI } = require('./yt');
 a.equal(median([5, 1, 3]), 3); a.equal(median([1, 2, 3, 4]), 2.5);
 a.equal(seconds('PT2M53S'), 173); a.equal(seconds('PT45S'), 45); a.equal(seconds('P0D'), 0);
 const ch = [10, 10, 10, 10].map((views, i) => ({ id: 'v' + i, views }));
 a.equal(outlier('nuevo', 100, [...ch, { id: 'nuevo', views: 100 }]), 10); // no se compara consigo mismo
 a.equal(outlier('v0', 10, ch), null); // muy pocos para comparar
+const ai = (title, status = {}) => isAI({ snippet: { title }, status });
+a.ok(ai('LEGO Minecraft: Who Can Hide?') && ai('Casa épica #ai') && ai('Hecho con IA') && ai('normal', { containsSyntheticMedia: true }));
+a.ok(!ai('Mi hermana IAra juega Minecraft') && !ai('Sobreviví 100 días') && !ai('Farm automática fail') && !ai('The Air World', { containsSyntheticMedia: false }));
 global.fetch = require('./mock');
 (async () => {
   const cache = {}, v = await radar('buena', 'roblox-short', 'week', '', '', cache);

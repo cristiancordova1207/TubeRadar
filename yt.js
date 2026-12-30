@@ -5,8 +5,8 @@ const RANGES = { day: 1, week: 7, month: 30, year: 365, all: 0 };
 // Cada búsqueda: [texto, idioma preferido, duración para la API]. "medium" son 4-20 min y "long" más de 20.
 const MODES = {
   'roblox-short': { game: 'roblox', list: 'UUSH', queries: [['roblox shorts', 'es'], ['roblox shorts', 'en'], ['roblox español'], ['roblox animation'], ['roblox historia']] },
-  'minecraft-short': { game: 'minecraft', list: 'UUSH', queries: [['minecraft shorts', 'es'], ['minecraft shorts', 'en'], ['minecraft español'], ['minecraft animation'], ['minecraft pero']] },
-  'minecraft-long': { game: 'minecraft', list: 'UULF', long: true, queries: [['minecraft', 'es', 'medium'], ['minecraft', 'es', 'long'], ['minecraft', 'en', 'medium'], ['minecraft', 'en', 'long'], ['minecraft 100 días', 'es', 'long']] },
+  'minecraft-short': { game: 'minecraft', gaming: true, list: 'UUSH', queries: [['minecraft shorts', 'es'], ['minecraft shorts', 'en'], ['minecraft español'], ['minecraft survival'], ['minecraft pero']] },
+  'minecraft-long': { game: 'minecraft', gaming: true, list: 'UULF', long: true, queries: [['minecraft', 'es', 'medium'], ['minecraft', 'es', 'long'], ['minecraft', 'en', 'medium'], ['minecraft', 'en', 'long'], ['minecraft 100 días', 'es', 'long']] },
 };
 const SAMPLE = 20; // videos recientes por canal para calcular lo normal
 
@@ -58,6 +58,11 @@ const isGame = (game, { title = '', description = '', tags = [] }) => [title, de
 // relevanceLanguage solo orienta: si el video dice estar en otro idioma, fuera. Si no lo dice, se queda.
 const speaks = (lang, s) => { const l = s.defaultAudioLanguage || s.defaultLanguage; return !lang || !l || l === 'zxx' || l.slice(0, 2) === lang; };
 
+// IA: la etiqueta oficial que pone el creador, o que lo diga el texto. LEGO va aquí porque casi todo son animaciones, no juego.
+// ponytail: no detecta la IA que nadie declara; para eso está "Ocultar canal".
+const AI_TEXT = /#(ai|ia)\b|\b(ai|ia)[ -]?(generated|generad[oa]|video|animation|animaci[oó]n|art|story)|inteligencia artificial|(made|created) with ai\b|(hech|cread)[oa] con ia\b|\b(sora ?2?|veo ?3|kling|midjourney)\b|\blego\b/i;
+const isAI = (v) => v.status?.containsSyntheticMedia === true || AI_TEXT.test([v.snippet.title, v.snippet.description, ...(v.snippet.tags || [])].join(' '));
+
 async function channelIds(key, channel, list) {
   // UUSH… es la lista de solo Shorts del canal y UULF… la de videos largos; si no existe, se usa la de todas las subidas (UU…)
   for (const prefix of [list, 'UU']) {
@@ -69,7 +74,7 @@ async function channelIds(key, channel, list) {
 
 // channelCache: { 'UUSH|idCanal': { at, avatar, subs, total, recent: [{ id, views }] } }; se modifica aquí y main.js lo guarda en disco
 async function radar(key, mode, range, lang, query, channelCache = {}, progress = () => {}) {
-  const days = RANGES[range] ?? 7, { game, list, long, queries: defaults } = MODES[mode] || MODES['roblox-short'];
+  const days = RANGES[range] ?? 7, { game, list, long, gaming, queries: defaults } = MODES[mode] || MODES['roblox-short'];
   const q = `${game} ${query}`;
   if (lang && !/^[a-z]{2}$/.test(lang)) throw new Error('Idioma no válido');
   // Con idioma elegido se busca solo en ese idioma; "hashtag" y "shorts" se usan igual en todos.
@@ -77,13 +82,14 @@ async function radar(key, mode, range, lang, query, channelCache = {}, progress 
   const queries = lang ? inLang : !query ? defaults : long ? [[q, 'es', 'medium'], [q, 'es', 'long'], [q, 'en', 'medium']] : [[q, 'es'], [q, 'en'], [q + ' shorts']];
   progress('Buscando videos…', 0.1);
   const found = await pool(queries, 5, ([q, language, duration = 'short']) => api(key, 'search', { part: 'id', type: 'video', videoDuration: duration, order: 'viewCount', maxResults: 50, q,
+    ...(gaming && { videoCategoryId: 20 }), // solo la categoría Juegos: deja fuera casi todas las animaciones
     ...(language && { relevanceLanguage: language }), ...(days && { publishedAfter: new Date(Date.now() - days * DAY).toISOString() }) }));
   const ids = [...new Set(found.flatMap((r) => r.items.map((i) => i.id.videoId)))];
   progress('Leyendo fechas y vistas…', 0.4);
-  const videos = (await videosById(key, ids, 'snippet,statistics,contentDetails,player', { maxHeight: 1000, hl: 'es' })).filter((v) => (long ? seconds(v.contentDetails?.duration) > 180 : isShort(v)) && isGame(game, v.snippet) && speaks(lang, v.snippet)).map((v) => ({
+  const videos = (await videosById(key, ids, 'snippet,statistics,contentDetails,player,status', { maxHeight: 1000, hl: 'es' })).filter((v) => (long ? seconds(v.contentDetails?.duration) > 180 : isShort(v)) && isGame(game, v.snippet) && speaks(lang, v.snippet)).map((v) => ({
     id: v.id, title: v.snippet.title, translated: v.snippet.localized?.title !== v.snippet.title ? v.snippet.localized?.title : undefined, // a veces el canal ya lo tradujo
     channel: v.snippet.channelTitle, channelId: v.snippet.channelId, published: Date.parse(v.snippet.publishedAt),
-    views: Number(v.statistics.viewCount) || 0, seconds: seconds(v.contentDetails.duration) }));
+    ai: isAI(v), views: Number(v.statistics.viewCount) || 0, seconds: seconds(v.contentDetails.duration) }));
 
   progress('Calculando outliers…', 0.6);
   for (const id in channelCache) if (Date.now() - channelCache[id].at > 3 * DAY) delete channelCache[id];
@@ -106,4 +112,4 @@ async function radar(key, mode, range, lang, query, channelCache = {}, progress 
 }
 const checkKey = (key) => api(key, 'videos', { part: 'id', id: 'dQw4w9WgXcQ' });
 
-module.exports = { radar, checkKey, median, outlier, seconds };
+module.exports = { radar, checkKey, median, outlier, seconds, isAI };

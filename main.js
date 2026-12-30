@@ -26,7 +26,7 @@ const save = (s) => write('settings.json', { ...read('settings.json', {}), ...s 
 // Los resultados duran 3 horas en disco para no gastar la cuota gratis.
 async function search({ mode, range, lang, query, fresh }) {
   query = String(query || '').trim().slice(0, 80);
-  const all = read('results.json', {}), id = mode + '|' + range + '|' + lang + '|' + query.toLowerCase();
+  const all = read('results.json', {}), id = 'v2|' + mode + '|' + range + '|' + lang + '|' + query.toLowerCase();
   for (const k in all) if (Date.now() - all[k].at > 3 * HOUR) delete all[k];
   if (!fresh && all[id]) return all[id];
   const channels = read('channels.json', {});
@@ -139,7 +139,8 @@ const handlers = {
   openChannel: (id) => { if (!/^UC[\w-]{22}$/.test(id)) throw new Error('Canal no válido'); return shell.openExternal('https://www.youtube.com/channel/' + id); },
   open: (v) => shell.openExternal(ytUrl(v)),
   copy: (t) => clipboard.writeText(String(t)),
-  settings: () => ({ theme: read('settings.json', {}).theme, hasKey: !!getKey(), version: app.getVersion() }), // la clave nunca llega a la interfaz
+  settings: () => ({ theme: read('settings.json', {}).theme, blocked: read('settings.json', {}).blocked || [], hasKey: !!getKey(), version: app.getVersion() }), // la clave nunca llega a la interfaz
+  block: (list) => save({ blocked: list.map(String).filter((c) => /^UC[\w-]{22}$/.test(c)) }),
   setKey,
   google: (page) => shell.openExternal(page === 'keys' ? 'https://console.cloud.google.com/apis/credentials' : 'https://console.cloud.google.com/apis/library/youtube.googleapis.com'),
   save: (s) => save({ theme: s.theme === 'light' ? 'light' : 'dark' }),

@@ -35,7 +35,7 @@
       <button data-range="year">Este año</button>
       <button data-range="all">Desde siempre</button>
     </nav>
-    <div class="foot"><button id="keyBtn">Clave de YouTube</button><small id="version"></small></div>
+    <div class="foot"><button id="unblock" hidden></button><button id="keyBtn">Clave de YouTube</button><small id="version"></small></div>
   </aside>
 
   <main>
@@ -57,6 +57,7 @@
       </div>
       <select id="lang" aria-label="Idioma"><option value="">Todos los idiomas</option><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="ru">Ruso</option><option value="id">Indonesio</option><option value="hi">Hindi</option><option value="ar">Árabe</option><option value="fr">Francés</option><option value="de">Alemán</option><option value="tr">Turco</option><option value="vi">Vietnamita</option><option value="th">Tailandés</option><option value="ko">Coreano</option><option value="ja">Japonés</option><option value="pl">Polaco</option><option value="it">Italiano</option></select>
       <select id="min" aria-label="Mínimo de vistas"><option value="0">Sin mínimo</option><option value="10000" selected>Más de 10 mil vistas</option><option value="100000">Más de 100 mil vistas</option><option value="1000000">Más de 1 millón de vistas</option></select>
+      <label id="noAiBox" title="Usa la etiqueta de IA de YouTube y el texto del video"><input type="checkbox" id="noAi" checked> Ocultar IA y LEGO</label>
       <span id="count" aria-live="polite"></span>
     </div>
     <div id="status" hidden><p></p><div class="track"><i></i></div><button class="pill" id="retry" hidden>Reintentar</button></div>

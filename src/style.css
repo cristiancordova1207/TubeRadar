@@ -94,3 +94,5 @@ dialog .pill:not(.strong) { background: var(--hover); }
 .rank { width: 28px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .period { text-align: right; color: var(--muted); font-size: 13px; }
 .period b { display: block; color: var(--text); font-size: 15px; }
+.links { display: flex; gap: 14px; }
+#noAiBox { display: flex; gap: 6px; align-items: center; }
