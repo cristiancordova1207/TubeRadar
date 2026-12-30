@@ -55,6 +55,9 @@ function isShort(v) {
 }
 const isGame = (game, { title = '', description = '', tags = [] }) => [title, description, ...tags].join(' ').toLowerCase().includes(game);
 
+// relevanceLanguage solo orienta: si el video dice estar en otro idioma, fuera. Si no lo dice, se queda.
+const speaks = (lang, s) => { const l = s.defaultAudioLanguage || s.defaultLanguage; return !lang || !l || l === 'zxx' || l.slice(0, 2) === lang; };
+
 async function channelIds(key, channel, list) {
   // UUSH… es la lista de solo Shorts del canal y UULF… la de videos largos; si no existe, se usa la de todas las subidas (UU…)
   for (const prefix of [list, 'UU']) {
@@ -64,18 +67,22 @@ async function channelIds(key, channel, list) {
   return [];
 }
 
-// channelCache: { 'UUSH|idCanal': { at, avatar, recent: [{ id, views }] } }; se modifica aquí y main.js lo guarda en disco
-async function radar(key, mode, range, query, channelCache = {}, progress = () => {}) {
+// channelCache: { 'UUSH|idCanal': { at, avatar, subs, total, recent: [{ id, views }] } }; se modifica aquí y main.js lo guarda en disco
+async function radar(key, mode, range, lang, query, channelCache = {}, progress = () => {}) {
   const days = RANGES[range] ?? 7, { game, list, long, queries: defaults } = MODES[mode] || MODES['roblox-short'];
   const q = `${game} ${query}`;
-  const queries = !query ? defaults : long ? [[q, 'es', 'medium'], [q, 'es', 'long'], [q, 'en', 'medium']] : [[q, 'es'], [q, 'en'], [q + ' shorts']];
+  if (lang && !/^[a-z]{2}$/.test(lang)) throw new Error('Idioma no válido');
+  // Con idioma elegido se busca solo en ese idioma; "hashtag" y "shorts" se usan igual en todos.
+  const inLang = long ? [[q.trim(), lang, 'medium'], [q.trim(), lang, 'long']] : [[q.trim(), lang], [q.trim() + ' shorts', lang], ['#' + game + ' ' + query, lang]];
+  const queries = lang ? inLang : !query ? defaults : long ? [[q, 'es', 'medium'], [q, 'es', 'long'], [q, 'en', 'medium']] : [[q, 'es'], [q, 'en'], [q + ' shorts']];
   progress('Buscando videos…', 0.1);
-  const found = await pool(queries, 5, ([q, lang, duration = 'short']) => api(key, 'search', { part: 'id', type: 'video', videoDuration: duration, order: 'viewCount', maxResults: 50, q,
-    ...(lang && { relevanceLanguage: lang }), ...(days && { publishedAfter: new Date(Date.now() - days * DAY).toISOString() }) }));
+  const found = await pool(queries, 5, ([q, language, duration = 'short']) => api(key, 'search', { part: 'id', type: 'video', videoDuration: duration, order: 'viewCount', maxResults: 50, q,
+    ...(language && { relevanceLanguage: language }), ...(days && { publishedAfter: new Date(Date.now() - days * DAY).toISOString() }) }));
   const ids = [...new Set(found.flatMap((r) => r.items.map((i) => i.id.videoId)))];
   progress('Leyendo fechas y vistas…', 0.4);
-  const videos = (await videosById(key, ids, 'snippet,statistics,contentDetails,player', { maxHeight: 1000 })).filter((v) => (long ? seconds(v.contentDetails?.duration) > 180 : isShort(v)) && isGame(game, v.snippet)).map((v) => ({
-    id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, channelId: v.snippet.channelId, published: Date.parse(v.snippet.publishedAt),
+  const videos = (await videosById(key, ids, 'snippet,statistics,contentDetails,player', { maxHeight: 1000, hl: 'es' })).filter((v) => (long ? seconds(v.contentDetails?.duration) > 180 : isShort(v)) && isGame(game, v.snippet) && speaks(lang, v.snippet)).map((v) => ({
+    id: v.id, title: v.snippet.title, translated: v.snippet.localized?.title !== v.snippet.title ? v.snippet.localized?.title : undefined, // a veces el canal ya lo tradujo
+    channel: v.snippet.channelTitle, channelId: v.snippet.channelId, published: Date.parse(v.snippet.publishedAt),
     views: Number(v.statistics.viewCount) || 0, seconds: seconds(v.contentDetails.duration) }));
 
   progress('Calculando outliers…', 0.6);
@@ -83,14 +90,15 @@ async function radar(key, mode, range, query, channelCache = {}, progress = () =
   const slot = (c) => `${list}|${c}`;
   const missing = [...new Set(videos.map((v) => v.channelId))].filter((c) => !channelCache[slot(c)]);
   const lists = await pool(missing, 6, (c) => channelIds(key, c, list));
-  const avatars = new Map((await pool(chunks(missing, 50), 4, (c) => api(key, 'channels', { part: 'snippet', id: c.join(','), maxResults: 50 }))).flatMap((r) => r.items || []).map((c) => [c.id, c.snippet.thumbnails?.default?.url]));
+  const info = new Map((await pool(chunks(missing, 50), 4, (c) => api(key, 'channels', { part: 'snippet,statistics', id: c.join(','), maxResults: 50 }))).flatMap((r) => r.items || []).map((c) => [c.id, {
+    avatar: c.snippet.thumbnails?.default?.url, total: Number(c.statistics?.viewCount) || 0, subs: c.statistics?.hiddenSubscriberCount ? null : Number(c.statistics?.subscriberCount) || 0 }]));
   progress('Calculando outliers…', 0.85);
   const views = new Map((await videosById(key, [...new Set(lists.flat())], 'statistics')).map((v) => [v.id, Number(v.statistics.viewCount) || 0]));
-  missing.forEach((c, i) => { channelCache[slot(c)] = { at: Date.now(), avatar: avatars.get(c), recent: lists[i].filter((id) => views.has(id)).map((id) => ({ id, views: views.get(id) })) }; });
+  missing.forEach((c, i) => { channelCache[slot(c)] = { at: Date.now(), ...info.get(c), recent: lists[i].filter((id) => views.has(id)).map((id) => ({ id, views: views.get(id) })) }; });
 
   for (const v of videos) {
     const c = channelCache[slot(v.channelId)];
-    v.avatar = c.avatar;
+    Object.assign(v, { avatar: c.avatar, subs: c.subs, total: c.total });
     v.outlier = outlier(v.id, v.views, c.recent);
     v.perHour = v.views / Math.max(1, (Date.now() - v.published) / 36e5);
   }

@@ -7,14 +7,17 @@ a.equal(outlier('nuevo', 100, [...ch, { id: 'nuevo', views: 100 }]), 10); // no 
 a.equal(outlier('v0', 10, ch), null); // muy pocos para comparar
 global.fetch = require('./mock');
 (async () => {
-  const cache = {}, v = await radar('buena', 'roblox-short', 'week', '', cache);
+  const cache = {}, v = await radar('buena', 'roblox-short', 'week', '', '', cache);
   a.equal(v.length, 22); // sin repetidos, sin el horizontal y sin el que no es de Roblox
   a.equal(v.find((x) => x.id === 'vid00000000').outlier, 10);
   a.ok(v.every((x) => x.outlier > 0)); // el canal sin lista de Shorts usa la de subidas
   a.equal(Object.keys(cache).length, 4);
-  const l = await radar('buena', 'minecraft-long', 'month', '', cache);
+  const l = await radar('buena', 'minecraft-long', 'month', '', '', cache);
   a.ok(l.length === 24 && l.every((x) => x.seconds > 180 && x.avatar)); // largos: ni Shorts ni sin foto
-  a.equal((await radar('buena', 'minecraft-short', 'week', '', cache)).length, 22);
+  a.equal((await radar('buena', 'minecraft-short', 'week', '', '', cache)).length, 22);
+  a.equal((await radar('buena', 'roblox-short', 'week', 'es', '', cache)).length, 21); // fuera el que está en ruso
+  a.deepEqual([v[0].subs, v[0].total, v[3].subs], [5e6, 1e8, null]);
+  await a.rejects(radar('buena', 'roblox-short', 'week', 'xx1', ''), /Idioma/);
   await a.rejects(checkKey('mala'), /clave de API no es válida/);
   console.log('OK');
 })();

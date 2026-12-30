@@ -24,16 +24,34 @@ async function setKey(key) {
 }
 const save = (s) => write('settings.json', { ...read('settings.json', {}), ...s });
 // Los resultados duran 3 horas en disco para no gastar la cuota gratis.
-async function search({ mode, range, query, fresh }) {
+async function search({ mode, range, lang, query, fresh }) {
   query = String(query || '').trim().slice(0, 80);
-  const all = read('results.json', {}), id = mode + '|' + range + '|' + query.toLowerCase();
+  const all = read('results.json', {}), id = mode + '|' + range + '|' + lang + '|' + query.toLowerCase();
   for (const k in all) if (Date.now() - all[k].at > 3 * HOUR) delete all[k];
   if (!fresh && all[id]) return all[id];
   const channels = read('channels.json', {});
-  const videos = await radar(getKey(), mode, range, query, channels, (text, pct) => send('progress', { text, pct }));
+  const videos = await radar(getKey(), mode, range, lang, query, channels, (text, pct) => send('progress', { text, pct }));
   all[id] = { at: Date.now(), videos };
   write('results.json', all); write('channels.json', channels);
   return all[id];
+}
+
+// ---------- traducir títulos: API pública de MyMemory (gratis, 5.000 letras al día) ----------
+async function translate({ id, title }) {
+  checkId(id);
+  const saved = read('titles.json', {});
+  if (saved[id]) return saved[id];
+  const q = String(title).replace(/#[^\s#]+/g, '').trim().slice(0, 200); // sin hashtags, para gastar menos
+  if (!q) return title;
+  let r;
+  try { r = await (await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q, langpair: 'Autodetect|es' }), { signal: AbortSignal.timeout(15000) })).json(); }
+  catch { throw new Error('No se pudo conectar con el traductor.'); }
+  if (r.quotaFinished || Number(r.responseStatus) === 429) throw new Error('Se acabaron las traducciones gratis de hoy.');
+  if (/DISTINCT LANGUAGES/i.test(r.responseDetails || '')) return q; // ya estaba en español
+  if (Number(r.responseStatus) !== 200 || !r.responseData?.translatedText) throw new Error('No se pudo traducir este título.');
+  const text = r.responseData.translatedText;
+  write('titles.json', { ...read('titles.json', {}), [id]: text });
+  return text;
 }
 
 // ---------- transcripción: yt-dlp + faster-whisper (los mismos que usa MicLY) ----------
@@ -117,7 +135,8 @@ function watch(v) {
 }
 
 const handlers = {
-  search, transcribe, cancel, watch,
+  search, translate, transcribe, cancel, watch,
+  openChannel: (id) => { if (!/^UC[\w-]{22}$/.test(id)) throw new Error('Canal no válido'); return shell.openExternal('https://www.youtube.com/channel/' + id); },
   open: (v) => shell.openExternal(ytUrl(v)),
   copy: (t) => clipboard.writeText(String(t)),
   settings: () => ({ theme: read('settings.json', {}).theme, hasKey: !!getKey(), version: app.getVersion() }), // la clave nunca llega a la interfaz

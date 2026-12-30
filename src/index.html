@@ -39,6 +39,10 @@
   </aside>
 
   <main>
+    <div class="tabs" id="views">
+      <button data-view="videos">Videos</button>
+      <button data-view="channels">Canales</button>
+    </div>
     <div class="chips">
       <div id="sorts" role="group" aria-label="Ordenar">
         <button data-sort="views">Más vistos</button>
@@ -46,6 +50,12 @@
         <button data-sort="perHour" title="Vistas por hora desde que salió">Más rápidos</button>
         <button data-sort="published">Más nuevos</button>
       </div>
+      <div id="chSorts" role="group" aria-label="Ordenar canales">
+        <button data-chsort="total">Más vistas en total</button>
+        <button data-chsort="subs">Más suscriptores</button>
+        <button data-chsort="period" title="Vistas de los videos encontrados en este periodo">Más vistas en este periodo</button>
+      </div>
+      <select id="lang" aria-label="Idioma"><option value="">Todos los idiomas</option><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="ru">Ruso</option><option value="id">Indonesio</option><option value="hi">Hindi</option><option value="ar">Árabe</option><option value="fr">Francés</option><option value="de">Alemán</option><option value="tr">Turco</option><option value="vi">Vietnamita</option><option value="th">Tailandés</option><option value="ko">Coreano</option><option value="ja">Japonés</option><option value="pl">Polaco</option><option value="it">Italiano</option></select>
       <select id="min" aria-label="Mínimo de vistas"><option value="0">Sin mínimo</option><option value="10000" selected>Más de 10 mil vistas</option><option value="100000">Más de 100 mil vistas</option><option value="1000000">Más de 1 millón de vistas</option></select>
       <span id="count" aria-live="polite"></span>
     </div>

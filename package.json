@@ -1,7 +1,7 @@
 {
   "name": "tuberadar",
   "productName": "TubeRadar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Radar de videos de Roblox y Minecraft: más vistos por fecha, outlier y transcripción",
   "main": "main.js",
   "scripts": { "start": "electron .", "test": "node test.js", "publicar": "node tools/publicar.js" },

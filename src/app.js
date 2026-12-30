@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 let hasKey = false;
-const state = { mode: 'roblox-short', range: 'week', query: '', sort: 'views', videos: [], req: 0 };
+const state = { mode: 'roblox-short', range: 'week', query: '', sort: 'views', view: 'videos', chSort: 'total', lang: '', videos: [], req: 0 };
 const compact = new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 });
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -29,7 +29,14 @@ function card(v) {
   if (v.avatar) { const a = el('img', 'avatar'); a.alt = ''; a.loading = 'lazy'; a.referrerPolicy = 'no-referrer'; a.src = v.avatar; a.onerror = () => a.remove(); info.append(a); }
   const title = el('h3', '', v.title); title.title = v.title;
   const meta = el('p', 'meta', `${compact.format(v.views)} vistas · ${ago(v.published)}`); meta.title = `${v.views.toLocaleString('es')} vistas · ${new Date(v.published).toLocaleString('es')}`;
-  text.append(title, el('p', 'meta', v.channel), meta); info.append(text);
+  const tr = el('button', 'link', 'Traducir título');
+  const showTr = () => { title.textContent = v.showTr ? v.translated : v.title; title.title = v.title; tr.textContent = v.showTr ? 'Ver original' : 'Traducir título'; };
+  tr.onclick = async () => {
+    if (!v.translated) { tr.disabled = true; try { v.translated = await api.translate({ id: v.id, title: v.title }); } catch (e) { tr.textContent = e.message; return; } finally { tr.disabled = false; } }
+    v.showTr = !v.showTr; showTr();
+  };
+  showTr();
+  text.append(title, el('p', 'meta', v.channel), meta, tr); info.append(text);
   const actions = el('div', 'actions');
   const t = el('button', 'pill', 'Transcribir'); t.onclick = () => transcribe(v);
   const y = el('button', 'pill', 'YouTube'); y.title = 'Abrir en el navegador'; y.onclick = () => api.open(ref);
@@ -37,12 +44,38 @@ function card(v) {
   return c;
 }
 
+// Canales que publicaron en el periodo, sacados de los videos encontrados
+function channels() {
+  const map = new Map();
+  for (const v of state.videos) {
+    const c = map.get(v.channelId) || { id: v.channelId, name: v.channel, avatar: v.avatar, subs: v.subs, total: v.total, period: 0, count: 0, best: v };
+    c.period += v.views; c.count++; if (v.views > c.best.views) c.best = v;
+    map.set(v.channelId, c);
+  }
+  return [...map.values()].sort((a, b) => (b[state.chSort] ?? -1) - (a[state.chSort] ?? -1));
+}
+function channelRow(c, i) {
+  const row = el('article', 'channel'), a = el('img', 'avatar'); a.alt = ''; a.loading = 'lazy'; a.referrerPolicy = 'no-referrer'; a.src = c.avatar || ''; a.onerror = () => { a.style.visibility = 'hidden'; };
+  const main = el('div', 'text'), best = el('button', 'link', c.best.title);
+  best.title = 'Ver su video más visto del periodo'; best.onclick = () => api.watch({ id: c.best.id, long: state.mode.endsWith('long') });
+  main.append(el('h3', '', c.name), el('p', 'meta', `${c.subs == null ? 'Suscriptores ocultos' : compact.format(c.subs) + ' suscriptores'} · ${compact.format(c.total)} vistas en total`), best);
+  const period = el('p', 'period'); period.append(el('b', '', compact.format(c.period) + ' vistas'), c.count === 1 ? 'en 1 video' : `en ${c.count} videos`);
+  const open = el('button', 'pill', 'Ver canal'); open.onclick = () => api.openChannel(c.id);
+  row.append(el('span', 'rank', i + 1), a, main, period, open);
+  return row;
+}
+
 function render() {
+  const inChannels = state.view === 'channels';
+  $('#sorts').hidden = $('#min').hidden = inChannels; $('#chSorts').hidden = !inChannels;
+  for (const [key, value] of [['view', state.view], ['chsort', state.chSort]]) for (const b of document.querySelectorAll(`[data-${key}]`)) b.setAttribute('aria-pressed', b.dataset[key] === value);
+  $('#grid').classList.toggle('channels', inChannels);
   const min = Number($('#min').value);
   const list = state.videos.filter((v) => v.views >= min).sort((a, b) => (b[state.sort] ?? -1) - (a[state.sort] ?? -1));
-  $('#grid').replaceChildren(...list.map(card));
-  $('#count').textContent = list.length === 1 ? '1 video' : `${list.length} videos`;
-  if (!list.length) $('#grid').append(el('p', 'empty', state.videos.length ? 'Ningún video llega a ese mínimo de vistas. Baja el mínimo.' : 'No hay videos con esta búsqueda. Prueba otra palabra u otra fecha.'));
+  const rows = inChannels ? channels() : [];
+  $('#grid').replaceChildren(...(inChannels ? rows.map(channelRow) : list.map(card)));
+  $('#count').textContent = inChannels ? (rows.length === 1 ? '1 canal' : `${rows.length} canales`) : list.length === 1 ? '1 video' : `${list.length} videos`;
+  if (inChannels ? !rows.length : !list.length) $('#grid').append(el('p', 'empty', state.videos.length ? 'Ningún video llega a ese mínimo de vistas. Baja el mínimo.' : 'No hay videos con esta búsqueda. Prueba otra palabra u otra fecha.'));
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', b.dataset.sort === state.sort);
   $('#grid').classList.toggle('long', state.mode.endsWith('long'));
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === state.mode);
@@ -61,7 +94,7 @@ async function load(fresh) {
   state.videos = []; render(); $('#grid').replaceChildren(); $('#count').textContent = '';
   status('Buscando videos…', 0.03);
   try {
-    const r = await api.search({ mode: state.mode, range: state.range, query: state.query, fresh });
+    const r = await api.search({ mode: state.mode, range: state.range, lang: state.lang, query: state.query, fresh });
     if (req !== state.req) return; // ya se pidió otra cosa
     state.videos = r.videos; status(); render();
   } catch (e) { if (req === state.req) status(e.message, 0, true); }
@@ -91,6 +124,9 @@ $('#tr').onclose = () => { current = null; api.cancel(); }; // cerrar detiene la
 $('#modes').onclick = (e) => { const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { state.mode = m; load(); } };
 $('#ranges').onclick = (e) => { const r = e.target.dataset.range; if (r) { state.range = r; load(); } };
 $('#sorts').onclick = (e) => { const s = e.target.dataset.sort; if (s) { state.sort = s; render(); } };
+$('#views').onclick = (e) => { const v = e.target.dataset.view; if (v) { state.view = v; render(); } };
+$('#chSorts').onclick = (e) => { const s = e.target.dataset.chsort; if (s) { state.chSort = s; render(); } };
+$('#lang').onchange = () => { state.lang = $('#lang').value; load(); };
 $('#min').onchange = render;
 $('#searchForm').onsubmit = (e) => { e.preventDefault(); state.query = $('#q').value; load(); };
 $('#refresh').onclick = $('#retry').onclick = () => load(true);
