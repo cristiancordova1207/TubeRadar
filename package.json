@@ -1,0 +1,18 @@
+{
+  "name": "tuberadar",
+  "productName": "TubeRadar",
+  "version": "1.0.0",
+  "description": "Radar de videos de Roblox y Minecraft: más vistos por fecha, outlier y transcripción",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "test": "node test.js", "publicar": "node tools/publicar.js" },
+  "author": "Wylo",
+  "build": {
+    "appId": "com.wylo.tuberadar",
+    "productName": "TubeRadar",
+    "files": ["main.js", "preload.js", "yt.js", "updater.js", "src/**/*", "build/icon.png"],
+    "extraResources": [{ "from": "transcribe.py", "to": "transcribe.py" }],
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "TubeRadar-Setup.exe", "shortcutName": "TubeRadar", "deleteAppDataOnUninstall": false }
+  },
+  "devDependencies": { "electron": "^45.7.0", "electron-builder": "^26.18.0" }
+}
